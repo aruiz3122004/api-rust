@@ -1,0 +1,10 @@
+/target
+**/*.rs.bk
+*.pdb
+*.log
+data.db
+data.db-wal
+data.db-shm
+.DS_Store
+Thumbs.db
+api-rust-windows-x86_64.zip
