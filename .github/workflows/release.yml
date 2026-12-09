@@ -21,7 +21,7 @@ jobs:
             target: x86_64-pc-windows-msvc
             bin_name: api-rust.exe
             archive: api-rust-windows-x86_64.zip
-          - os: macos-latest
+          - os: macos-14
             target: aarch64-apple-darwin
             bin_name: api-rust
             archive: api-rust-macos-arm64.tar.gz
