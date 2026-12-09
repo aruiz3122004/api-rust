@@ -190,7 +190,7 @@ impl HistoryFilter {
     pub fn with_default_pagination() -> Self {
         Self {
             page: 0,
-            page_size: 20,
+            page_size: 30,
             ..Default::default()
         }
     }

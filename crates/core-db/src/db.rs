@@ -711,7 +711,7 @@ mod tests {
     fn history_fts5_pagination_zstd_and_undo() {
         let db = Database::open_in_memory().unwrap();
 
-        for i in 0..25 {
+        for i in 0..35 {
             let entry = HistoryEntry {
                 id: format!("hist-{}", i),
                 protocol: Protocol::Http,
@@ -735,12 +735,12 @@ mod tests {
             db.insert_history(&entry).unwrap();
         }
 
-        // Page 0 (20 items) & Page 1 (5 items)
+        // Page 0 (30 items) & Page 1 (5 items)
         let page0 = db
             .query_history(&HistoryFilter::with_default_pagination())
             .unwrap();
-        assert_eq!(page0.total_count, 25);
-        assert_eq!(page0.items.len(), 20);
+        assert_eq!(page0.total_count, 35);
+        assert_eq!(page0.items.len(), 30);
 
         let mut filter1 = HistoryFilter::with_default_pagination();
         filter1.page = 1;
@@ -751,7 +751,7 @@ mod tests {
         let mut err_filter = HistoryFilter::with_default_pagination();
         err_filter.status_min = Some(500);
         let errs = db.query_history(&err_filter).unwrap();
-        assert_eq!(errs.total_count, 5);
+        assert_eq!(errs.total_count, 7);
 
         // FTS5 autocomplete
         let suggestions = db.autocomplete_urls("orders", 10).unwrap();
@@ -766,7 +766,7 @@ mod tests {
             db.query_history(&HistoryFilter::with_default_pagination())
                 .unwrap()
                 .total_count,
-            23
+            33
         );
         for item in &deleted {
             db.insert_history(item).unwrap();
@@ -775,7 +775,7 @@ mod tests {
             db.query_history(&HistoryFilter::with_default_pagination())
                 .unwrap()
                 .total_count,
-            25
+            35
         );
     }
 }

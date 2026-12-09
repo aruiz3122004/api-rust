@@ -119,6 +119,61 @@ impl ApiClientView {
             .child(if checked { "✓" } else { "" })
     }
 
+    /// Single-color geometric Trash Can icon (no emoji, no background, no text).
+    fn render_trash_icon(&self, color: Hsla) -> impl IntoElement {
+        div()
+            .w(px(14.0))
+            .h(px(14.0))
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap(px(1.0))
+            // Lid handle
+            .child(div().w(px(4.0)).h(px(1.5)).bg(color))
+            // Lid bar
+            .child(div().w(px(11.0)).h(px(1.5)).bg(color))
+            // Bin body with 2 subtle inner vertical ribs
+            .child(
+                div()
+                    .w(px(9.0))
+                    .h(px(8.0))
+                    .border_l_1()
+                    .border_r_1()
+                    .border_b_1()
+                    .border_color(color)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(2.0))
+                    .child(div().w(px(1.0)).h(px(4.5)).bg(color))
+                    .child(div().w(px(1.0)).h(px(4.5)).bg(color)),
+            )
+    }
+
+    fn on_history_scroll(
+        &mut self,
+        event: &ScrollWheelEvent,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let delta: i32 = match event.delta {
+            ScrollDelta::Lines(pt) => -(pt.y.round() as i32) * 2,
+            ScrollDelta::Pixels(pt) => -(f32::from(pt.y) / 24.0).round() as i32,
+        };
+        let max_off = self.state.history_page.items.len().saturating_sub(12);
+        if delta > 0 {
+            self.state.history_scroll_offset =
+                (self.state.history_scroll_offset + delta as usize).min(max_off);
+        } else {
+            self.state.history_scroll_offset = self
+                .state
+                .history_scroll_offset
+                .saturating_sub(delta.unsigned_abs() as usize);
+        }
+        cx.notify();
+    }
+
     fn theme(&self) -> ThemeColors {
         if self.state.dark_mode {
             ThemeColors::dark()
@@ -941,10 +996,7 @@ impl ApiClientView {
                         )
                         .child(
                             div()
-                                .text_xs()
-                                .text_color(t.text_muted)
                                 .cursor_pointer()
-                                .hover(|s| s.text_color(t.danger))
                                 .on_mouse_down(
                                     MouseButton::Left,
                                     cx.listener(move |this, _, _, cx| {
@@ -952,7 +1004,7 @@ impl ApiClientView {
                                         cx.notify();
                                     }),
                                 )
-                                .child("×"),
+                                .child(self.render_trash_icon(t.accent)),
                         ),
                 );
             }
@@ -1012,19 +1064,27 @@ impl ApiClientView {
         list
     }
 
+    /// Floating dropdown menus rendered OVER content (never shifts layout below).
     fn render_dropdowns(&self, t: ThemeColors, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut box_el = div().flex().flex_col();
+        let top_offset = if self.state.compact_mode && self.state.tabs.len() <= 1 {
+            px(48.0)
+        } else {
+            px(76.0)
+        };
+        let left_shift = if self.state.show_sidebar { 230.0 } else { 0.0 };
+
+        let mut overlay = div().absolute().top(top_offset).left(px(0.0));
 
         if self.state.protocol_dropdown_open {
             let mut menu = div()
-                .ml(px(34.0))
-                .mt(px(2.0))
+                .ml(px(34.0 + left_shift))
                 .w(px(140.0))
                 .p(px(4.0))
                 .rounded(px(2.0))
                 .bg(t.bg_elevated)
                 .border_1()
                 .border_color(t.border)
+                .shadow_md()
                 .flex()
                 .flex_col()
                 .gap(px(2.0));
@@ -1056,19 +1116,19 @@ impl ApiClientView {
                         .child(proto.display_label()),
                 );
             }
-            box_el = box_el.child(menu);
+            overlay = overlay.child(menu);
         }
 
         if self.state.method_dropdown_open {
             let mut menu = div()
-                .ml(px(100.0))
-                .mt(px(2.0))
+                .ml(px(96.0 + left_shift))
                 .w(px(120.0))
                 .p(px(4.0))
                 .rounded(px(2.0))
                 .bg(t.bg_elevated)
                 .border_1()
                 .border_color(t.border)
+                .shadow_md()
                 .flex()
                 .flex_col()
                 .gap(px(2.0));
@@ -1095,30 +1155,42 @@ impl ApiClientView {
                         .child(m.as_str()),
                 );
             }
-            box_el = box_el.child(menu);
+            overlay = overlay.child(menu);
         }
 
-        box_el
+        overlay
     }
 
+    /// Floating URL autocomplete suggestions rendered OVER content.
     fn render_autocomplete(&self, t: ThemeColors, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut container = div().flex().flex_col();
         if !self.state.show_suggestions
             || self.state.suggestions.is_empty()
             || self.state.protocol_dropdown_open
             || self.state.method_dropdown_open
         {
-            return container;
+            return div();
         }
 
-        container = container
-            .mx(px(10.0))
-            .mt(px(2.0))
+        let top_offset = if self.state.compact_mode && self.state.tabs.len() <= 1 {
+            px(48.0)
+        } else {
+            px(76.0)
+        };
+        let left_shift = if self.state.show_sidebar { 230.0 } else { 0.0 };
+
+        let mut container = div()
+            .absolute()
+            .top(top_offset)
+            .left(px(140.0 + left_shift))
+            .right(px(140.0))
             .p(px(4.0))
             .rounded(px(2.0))
             .bg(t.bg_elevated)
             .border_1()
-            .border_color(t.border);
+            .border_color(t.border)
+            .shadow_md()
+            .flex()
+            .flex_col();
 
         for item in &self.state.suggestions {
             let url_clone = item.url.clone();
@@ -1320,12 +1392,9 @@ impl ApiClientView {
                     )
                     .child(
                         div()
-                            .px(px(6.0))
+                            .px(px(4.0))
                             .py(px(4.0))
-                            .text_sm()
-                            .text_color(t.accent)
                             .cursor_pointer()
-                            .hover(|s| s.text_color(t.danger))
                             .on_mouse_down(
                                 MouseButton::Left,
                                 cx.listener(move |this, _, _, cx| {
@@ -1337,7 +1406,7 @@ impl ApiClientView {
                                     cx.notify();
                                 }),
                             )
-                            .child("×"),
+                            .child(self.render_trash_icon(t.accent)),
                     ),
             );
         }
@@ -1662,7 +1731,7 @@ impl ApiClientView {
                                     cx.notify();
                                 }),
                             )
-                            .child("×"),
+                            .child(self.render_trash_icon(t.accent)),
                     ),
             );
         }
@@ -1780,7 +1849,7 @@ impl ApiClientView {
                                     cx.notify();
                                 }),
                             )
-                            .child("×"),
+                            .child(self.render_trash_icon(t.accent)),
                     ),
             );
         }
@@ -1868,10 +1937,7 @@ impl ApiClientView {
                     )
                     .child(
                         div()
-                            .text_sm()
-                            .text_color(t.accent)
                             .cursor_pointer()
-                            .hover(|s| s.text_color(t.danger))
                             .on_mouse_down(
                                 MouseButton::Left,
                                 cx.listener(move |this, _, _, cx| {
@@ -1880,7 +1946,7 @@ impl ApiClientView {
                                     cx.notify();
                                 }),
                             )
-                            .child("×"),
+                            .child(self.render_trash_icon(t.accent)),
                     ),
             );
         }
@@ -2658,56 +2724,48 @@ impl ApiClientView {
                     )
                     .child(self.render_field_text(
                         &search_text,
-                        "⌕ Filtrar historial (FTS5)...",
+                        "⌕ Buscar en el historial...",
                         search_focused,
                         t.text_primary,
                         t,
                     )),
             )
+            // Single-color Trash Can button to delete selected records (no background, no text)
             .when(selected_count > 0, |el| {
                 el.child(
                     div()
                         .px(px(6.0))
                         .py(px(4.0))
-                        .text_xs()
-                        .text_color(t.danger)
                         .cursor_pointer()
-                        .hover(|s| s.bg(t.bg_hover))
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(|this, _, _, cx| {
-                                let ids: Vec<String> =
-                                    this.state.selected_history_ids.iter().cloned().collect();
-                                this.state.request_delete_history(ids);
+                                if this.state.selected_history_ids.len()
+                                    >= this.state.history_page.total_count
+                                    && this.state.history_page.total_count > 0
+                                {
+                                    this.state.request_delete_all_history();
+                                } else {
+                                    let ids: Vec<String> =
+                                        this.state.selected_history_ids.iter().cloned().collect();
+                                    this.state.request_delete_history(ids);
+                                }
                                 cx.notify();
                             }),
                         )
-                        .child(format!("× ({})", selected_count)),
+                        .child(self.render_trash_icon(t.danger)),
                 )
-            })
-            .child(
-                div()
-                    .px(px(6.0))
-                    .py(px(4.0))
-                    .text_xs()
-                    .text_color(if total_records > 0 {
-                        t.danger
-                    } else {
-                        t.text_muted
-                    })
-                    .cursor_pointer()
-                    .hover(|s| s.bg(t.bg_hover))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, _, _, cx| {
-                            this.state.request_delete_all_history();
-                            cx.notify();
-                        }),
-                    )
-                    .child("× Todos"),
-            );
+            });
 
-        let mut rows = div().flex().flex_col().gap(px(2.0)).p(px(8.0)).flex_1();
+        let mut rows = div()
+            .flex()
+            .flex_col()
+            .gap(px(2.0))
+            .p(px(8.0))
+            .flex_1()
+            .max_h(px(450.0))
+            .overflow_hidden()
+            .on_scroll_wheel(cx.listener(Self::on_history_scroll));
         if self.state.history_page.items.is_empty() {
             rows = rows.child(
                 div()
@@ -2717,7 +2775,11 @@ impl ApiClientView {
                     .child("Sin registros."),
             );
         } else {
-            for entry in &self.state.history_page.items {
+            let offset = self
+                .state
+                .history_scroll_offset
+                .min(self.state.history_page.items.len().saturating_sub(1));
+            for entry in self.state.history_page.items.iter().skip(offset) {
                 let id_for_select = entry.id.clone();
                 let id_for_del = entry.id.clone();
                 let url_load = entry.url.clone();
@@ -2816,10 +2878,7 @@ impl ApiClientView {
                                 )
                                 .child(
                                     div()
-                                        .text_sm()
-                                        .text_color(t.accent)
                                         .cursor_pointer()
-                                        .hover(|s| s.text_color(t.danger))
                                         .on_mouse_down(
                                             MouseButton::Left,
                                             cx.listener(move |this, _, _, cx| {
@@ -2828,14 +2887,14 @@ impl ApiClientView {
                                                 cx.notify();
                                             }),
                                         )
-                                        .child("×"),
+                                        .child(self.render_trash_icon(t.accent)),
                                 ),
                         ),
                 );
             }
         }
 
-        let total_pages = (total_records + 19) / 20;
+        let total_pages = (total_records + 29) / 30;
         let current_page = self.state.history_filter.page;
 
         let pagination = div()
@@ -2913,6 +2972,96 @@ impl ApiClientView {
             .child(pagination)
     }
 
+    /// Centered confirmation modal overlay (always visible above any list).
+    fn render_confirm_modal(&self, t: ThemeColors, cx: &mut Context<Self>) -> impl IntoElement {
+        let Some(ref confirm) = self.state.confirm_delete else {
+            return div();
+        };
+
+        let msg = match confirm {
+            DeleteConfirmation::Selected(ids) if ids.len() == 1 => {
+                "¿Estás seguro de que deseas eliminar este registro de la base de datos?".to_string()
+            }
+            DeleteConfirmation::Selected(ids) => {
+                format!(
+                    "¿Estás seguro de que deseas eliminar los {} registros seleccionados de la base de datos?",
+                    ids.len()
+                )
+            }
+            DeleteConfirmation::All => {
+                format!(
+                    "¿Estás seguro de que deseas eliminar todos los {} registros de la base de datos?",
+                    self.state.history_page.total_count
+                )
+            }
+        };
+
+        div()
+            .absolute()
+            .inset_0()
+            .bg(gpui::rgba(0x00000099))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(
+                div()
+                    .w(px(400.0))
+                    .p(px(16.0))
+                    .rounded(px(3.0))
+                    .bg(t.bg_elevated)
+                    .border_1()
+                    .border_color(t.border)
+                    .shadow_lg()
+                    .flex()
+                    .flex_col()
+                    .gap(px(14.0))
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(t.text_primary)
+                            .child("Confirmar eliminación"),
+                    )
+                    .child(div().text_xs().text_color(t.text_secondary).child(msg))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_end()
+                            .gap(px(16.0))
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(t.text_secondary)
+                                    .cursor_pointer()
+                                    .hover(|s| s.text_color(t.text_primary))
+                                    .on_mouse_down(
+                                        MouseButton::Left,
+                                        cx.listener(|this, _, _, cx| {
+                                            this.state.confirm_delete = None;
+                                            cx.notify();
+                                        }),
+                                    )
+                                    .child("Cancelar"),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(t.danger)
+                                    .cursor_pointer()
+                                    .on_mouse_down(
+                                        MouseButton::Left,
+                                        cx.listener(|this, _, _, cx| {
+                                            this.state.confirm_delete_action();
+                                            this.state.history_scroll_offset = 0;
+                                            cx.notify();
+                                        }),
+                                    )
+                                    .child("Eliminar"),
+                            ),
+                    ),
+            )
+    }
+
     fn render_overlays(&self, t: ThemeColors, cx: &mut Context<Self>) -> impl IntoElement {
         let mut overlay = div().flex().flex_col();
 
@@ -2941,65 +3090,6 @@ impl ApiClientView {
                                 }),
                             )
                             .child("×"),
-                    ),
-            );
-        }
-
-        if let Some(ref confirm) = self.state.confirm_delete {
-            let msg = match confirm {
-                DeleteConfirmation::Selected(ids) => {
-                    format!("¿Eliminar {} registro(s)?", ids.len())
-                }
-                DeleteConfirmation::All => {
-                    format!(
-                        "¿Eliminar TODOS los {} registros del historial?",
-                        self.state.history_page.total_count
-                    )
-                }
-            };
-            overlay = overlay.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .px(px(12.0))
-                    .py(px(7.0))
-                    .bg(t.bg_elevated)
-                    .border_t_1()
-                    .border_color(t.danger)
-                    .child(div().text_xs().text_color(t.text_primary).child(msg))
-                    .child(
-                        div()
-                            .flex()
-                            .gap(px(12.0))
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(t.text_secondary)
-                                    .cursor_pointer()
-                                    .on_mouse_down(
-                                        MouseButton::Left,
-                                        cx.listener(|this, _, _, cx| {
-                                            this.state.confirm_delete = None;
-                                            cx.notify();
-                                        }),
-                                    )
-                                    .child("Cancelar"),
-                            )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(t.danger)
-                                    .cursor_pointer()
-                                    .on_mouse_down(
-                                        MouseButton::Left,
-                                        cx.listener(|this, _, _, cx| {
-                                            this.state.confirm_delete_action();
-                                            cx.notify();
-                                        }),
-                                    )
-                                    .child("Confirmar"),
-                            ),
                     ),
             );
         }
@@ -3073,8 +3163,6 @@ impl Render for ApiClientView {
                 .flex()
                 .flex_col()
                 .flex_1()
-                .child(self.render_dropdowns(t, cx))
-                .child(self.render_autocomplete(t, cx))
                 .child(self.render_response_panel(t, cx))
                 .into_any_element()
         } else {
@@ -3082,14 +3170,13 @@ impl Render for ApiClientView {
                 .flex()
                 .flex_col()
                 .flex_1()
-                .child(self.render_dropdowns(t, cx))
-                .child(self.render_autocomplete(t, cx))
                 .child(self.render_request_tabs(t, cx))
                 .child(self.render_response_panel(t, cx))
                 .into_any_element()
         };
 
         div()
+            .relative()
             .track_focus(&self.focus_handle)
             .on_key_down(cx.listener(Self::on_key_down))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
@@ -3108,6 +3195,9 @@ impl Render for ApiClientView {
                     .child(center),
             )
             .child(self.render_overlays(t, cx))
+            .child(self.render_dropdowns(t, cx))
+            .child(self.render_autocomplete(t, cx))
+            .child(self.render_confirm_modal(t, cx))
     }
 }
 

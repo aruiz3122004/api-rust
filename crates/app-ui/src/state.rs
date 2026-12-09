@@ -471,10 +471,11 @@ pub struct AppState {
     pub suggestions: Vec<UrlSuggestion>,
     pub show_suggestions: bool,
 
-    // History Table State (20 rows/page, search, multi-select)
+    // History Table State (30 rows/page, search, multi-select, scroll)
     pub history_filter: HistoryFilter,
     pub history_page: HistoryPage,
     pub selected_history_ids: HashSet<String>,
+    pub history_scroll_offset: usize,
 
     // Safe Deletion & Banner
     pub confirm_delete: Option<DeleteConfirmation>,
@@ -493,7 +494,7 @@ impl AppState {
             items: Vec::new(),
             total_count: 0,
             page: 0,
-            page_size: 20,
+            page_size: 30,
         });
 
         let mut collections = db.list_collections().unwrap_or_default();
@@ -567,6 +568,7 @@ impl AppState {
             history_filter,
             history_page,
             selected_history_ids: HashSet::new(),
+            history_scroll_offset: 0,
             confirm_delete: None,
             undo_toast: None,
             status_banner: None,
