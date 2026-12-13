@@ -33,9 +33,6 @@ fn main() -> anyhow::Result<()> {
         }
     };
 
-    // Initialize system tray icon & global hotkey (Alt + Space)
-    let (_bg_handles, rx_sys) = init_background_services();
-
     let app_state = AppState::new(db, rt.clone());
     let tx_results = app_state.tx_results.clone();
 
@@ -51,6 +48,12 @@ fn main() -> anyhow::Result<()> {
     let initial_state = std::cell::RefCell::new(Some(app_state));
 
     Application::new().run(move |cx: &mut App| {
+        // Initialize system tray icon & global hotkey (Alt + Space) on the main thread,
+        // once the native event loop exists (required on macOS).
+        let (bg_handles, rx_sys) = init_background_services();
+        // Keep tray / hotkey handles alive for the whole app lifetime.
+        std::mem::forget(bg_handles);
+
         // Start sleek in Quick Query Mode (solo buscador)
         let bounds = Bounds::centered(None, size(px(880.0), px(54.0)), cx);
         let window_handle = cx

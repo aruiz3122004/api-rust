@@ -7,7 +7,10 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
 
 jobs:
   build:
@@ -21,10 +24,14 @@ jobs:
             target: x86_64-pc-windows-msvc
             bin_name: api-rust.exe
             archive: api-rust-windows-x86_64.zip
-          - os: macos-14
+          - os: macos-latest
             target: aarch64-apple-darwin
             bin_name: api-rust
             archive: api-rust-macos-arm64.tar.gz
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            bin_name: api-rust
+            archive: api-rust-macos-x86_64.tar.gz
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             bin_name: api-rust
@@ -39,11 +46,20 @@ jobs:
         with:
           targets: ${{ matrix.target }}
 
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
       - name: Install Linux native UI/DB dependencies
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libfontconfig1-dev libgtk-3-dev libayatana-appindicator3-dev libssl-dev pkg-config
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config build-essential \
+            libxcb1-dev libx11-dev libx11-xcb-dev libxkbcommon-dev libxkbcommon-x11-dev \
+            libwayland-dev libfontconfig1-dev libfreetype6-dev libvulkan-dev libasound2-dev \
+            libgtk-3-dev libayatana-appindicator3-dev libxdo-dev libssl-dev
 
       - name: Add Windows SDK fxc.exe to PATH
         if: runner.os == 'Windows'
@@ -55,6 +71,8 @@ jobs:
           }
 
       - name: Run workspace tests
+        # Tests only on native-arch runners (x86_64 macOS is cross-compiled on Apple Silicon)
+        if: matrix.target != 'x86_64-apple-darwin'
         run: cargo test --workspace --exclude app-ui
 
       - name: Build release binary
@@ -71,8 +89,29 @@ jobs:
         run: |
           Compress-Archive -Path target/${{ matrix.target }}/release/${{ matrix.bin_name }} -DestinationPath ${{ matrix.archive }}
 
-      - name: Upload Release Asset
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.archive }}
+          path: ${{ matrix.archive }}
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Create / update release
         uses: softprops/action-gh-release@v2
         with:
-          files: ${{ matrix.archive }}
+          files: dist/*
+          fail_on_unmatched_files: true
